@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 export default function FriendGrid() {
   const [list, setList] = useState(friends);
   const [shuffled, setShuffled] = useState(false);
+  const [broken, setBroken] = useState<string[]>([]);
   useEffect(() => {
     const next = [...friends];
     for (let i = next.length - 1; i > 0; i--) {
@@ -31,11 +32,11 @@ export default function FriendGrid() {
           data-peek-img={f.shot}
           data-peek-label={new URL(f.url).hostname}
         >
-          {f.avatar ? <img src={f.avatar} alt="" width={56} height={56} /> : <span className="av" aria-hidden="true">{f.name[0]}</span>}
-          <span style={{ minWidth: 0 }}>
+          {f.avatar && !broken.includes(f.url) ? <img src={f.avatar} alt="" width={56} height={56} onError={() => setBroken((b) => [...b, f.url])} /> : <span className="av" aria-hidden="true">{f.name[0]}</span>}
+          <div style={{ minWidth: 0 }}>
             <b>{f.name}</b>
             <p>{f.description}</p>
-          </span>
+          </div>
         </a>
       ))}
     </div>

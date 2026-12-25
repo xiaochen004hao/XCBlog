@@ -1,4 +1,4 @@
-import { getDb } from "@/db";
+import { ensureSchema, getDb } from "@/db";
 import { postStats } from "@/db/schema";
 import { getPosts } from "@/lib/content";
 import { eq, sql } from "drizzle-orm";
@@ -16,6 +16,7 @@ export async function GET(_: Request, ctx: Ctx) {
   const slug = await valid(ctx);
   if (!slug) return Response.json({ error: "not found" }, { status: 404 });
   try {
+    await ensureSchema();
     const [row] = await getDb().select().from(postStats).where(eq(postStats.slug, slug));
     return Response.json({ views: row?.views ?? 0, likes: row?.likes ?? 0 });
   } catch {
@@ -30,6 +31,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const like = body.type === "like";
   if (!like && body.type !== "view") return Response.json({ error: "bad type" }, { status: 400 });
   try {
+    await ensureSchema();
     const [row] = await getDb()
       .insert(postStats)
       .values({ slug, views: like ? 0 : 1, likes: like ? 1 : 0 })

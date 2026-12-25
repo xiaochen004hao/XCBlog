@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 import type { Metadata } from "next";
 import Comments from "@/components/Comments";
 import FriendGrid from "@/components/FriendGrid";

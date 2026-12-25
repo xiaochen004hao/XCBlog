@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 declare global {
   interface Window {
     __lenis?: Lenis;
+    __hydrated?: boolean;
   }
 }
 
@@ -19,8 +20,9 @@ export default function Motion() {
   // smooth scroll + progress + custom scrollbar (native one is hidden so the cursor never falls back)
   useEffect(() => {
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const lenis = reduce ? undefined : new Lenis({ lerp: 0.1, anchors: { offset: -100 }, autoRaf: true, allowNestedScroll: true });
+    const lenis = reduce ? undefined : new Lenis({ lerp: 0.1, autoRaf: true, allowNestedScroll: true });
     window.__lenis = lenis;
+    window.__hydrated = true; // the loading veil waits for this
 
     const g = gauge.current!, t = thumb.current!;
     const root = document.documentElement;
@@ -91,10 +93,16 @@ export default function Motion() {
       { rootMargin: "0px 0px -6% 0px" },
     );
     const scan = () => document.querySelectorAll("[data-reveal]:not([data-seen])").forEach((el) => io.observe(el));
-    scan();
     const mo = new MutationObserver(scan);
-    mo.observe(document.getElementById("main")!, { childList: true, subtree: true });
+    // don't spend the entrance animations behind the loading veil
+    const start = () => {
+      scan();
+      mo.observe(document.getElementById("main")!, { childList: true, subtree: true });
+    };
+    if (document.documentElement.dataset.splash === "loading") addEventListener("xc:revealed", start, { once: true });
+    else start();
     return () => {
+      removeEventListener("xc:revealed", start);
       io.disconnect();
       mo.disconnect();
     };

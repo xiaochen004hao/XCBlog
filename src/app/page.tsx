@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 import VoxelCreeper from "@/components/VoxelCreeper";
 import { PostCard, PostRows } from "@/components/Listing";
@@ -68,7 +67,7 @@ export default function Home() {
               <Link key={n.slug} href={`/notes/${n.slug}`} className="note" data-reveal>
                 <span className="px accent" style={{ fontSize: 11 }}>{fmtDate(n.date)}</span>
                 <h3>{n.title}</h3>
-                <p>{n.description || n.body.trim().slice(0, 90)}</p>
+                <p>{n.description || n.body.replace(/!?\[([^\]]*)\]\([^)]*\)|[#>*`_]/g, "$1").trim().slice(0, 90)}</p>
               </Link>
             ))}
           </div>

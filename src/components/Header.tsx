@@ -81,8 +81,29 @@ export default function Header() {
   useEffect(() => {
     if (!open) return;
     window.__lenis?.stop();
-    return () => window.__lenis?.start();
+    const wide = matchMedia("(min-width: 801px)");
+    const close = () => setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close();
+    addEventListener("keydown", key);
+    wide.addEventListener("change", close);
+    return () => {
+      window.__lenis?.start();
+      removeEventListener("keydown", key);
+      wide.removeEventListener("change", close);
+    };
   }, [open]);
+
+  // follow the system theme until the visitor picks one
+  useEffect(() => {
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const sync = () => {
+      try {
+        if (!localStorage.getItem("theme")) document.documentElement.dataset.theme = system.matches ? "dark" : "light";
+      } catch {}
+    };
+    system.addEventListener("change", sync);
+    return () => system.removeEventListener("change", sync);
+  }, []);
 
   return (
     <>

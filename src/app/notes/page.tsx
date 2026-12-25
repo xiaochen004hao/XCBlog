@@ -15,7 +15,7 @@ export default function Notes() {
           <Link key={n.slug} href={`/notes/${n.slug}`} className="note" data-reveal>
             <span className="px accent" style={{ fontSize: 11 }}>{fmtDate(n.date)}</span>
             <h3>{n.title}</h3>
-            <p>{n.body.trim().slice(0, 140)}</p>
+            <p>{n.description || n.body.replace(/!?\[([^\]]*)\]\([^)]*\)|[#>*`_]/g, "$1").trim().slice(0, 140)}</p>
           </Link>
         ))}
       </div>

@@ -99,7 +99,17 @@ export default function Transition() {
       if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
       const url = new URL(a.href);
       if (url.origin !== location.origin || /\.\w+$/.test(url.pathname)) return;
-      if (url.pathname === location.pathname && url.hash) return; // lenis handles anchors
+      if (url.pathname === location.pathname && url.hash) {
+        // in-page anchors: one scroller only (native jump + smooth scroll would fight each other)
+        const el = document.getElementById(decodeURIComponent(url.hash.slice(1)));
+        if (!el) return;
+        e.preventDefault();
+        const top = el.getBoundingClientRect().top + scrollY - 100;
+        if (window.__lenis) window.__lenis.scrollTo(top, { force: true });
+        else scrollTo(0, top);
+        history.pushState(null, "", url.hash);
+        return;
+      }
       e.preventDefault();
       go(a.href, e.clientX || innerWidth / 2, e.clientY || innerHeight / 2);
     };

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import "lenis/dist/lenis.css";
 import "./globals.css";
 import Header from "@/components/Header";
 import Splash, { bootScript } from "@/components/Splash";
@@ -31,6 +32,8 @@ export const metadata: Metadata = {
   title: { default: site.title, template: `%s · ${site.author}` },
   description: site.description,
   icons: { icon: "/icon.svg" },
+  openGraph: { type: "website", locale: "zh_CN", siteName: site.title, images: ["/social-card.png"] },
+  twitter: { card: "summary_large_image" },
   alternates: { types: { "application/rss+xml": "/rss.xml" } },
 };
 export const viewport: Viewport = {

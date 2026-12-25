@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -23,7 +24,8 @@ export function getDb(): NodePgDatabase {
   }
 
   const pool =
-    globalForDb.__arenaNextJsPostgresqlPool ?? new Pool({ connectionString: databaseUrl });
+    globalForDb.__arenaNextJsPostgresqlPool ?? // small pool: every serverless instance keeps its own
+    new Pool({ connectionString: databaseUrl, max: 3, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 5_000 });
   globalForDb.__arenaNextJsPostgresqlPool = pool;
 
   const instance = drizzle(pool);
@@ -33,4 +35,16 @@ export function getDb(): NodePgDatabase {
 
 export function hasDatabase(): boolean {
   return Boolean(process.env.DATABASE_URL);
+}
+
+let ready: Promise<unknown> | null = null;
+/** Creates the stats table on first use, so a fresh deployment needs no migration step. */
+export function ensureSchema() {
+  ready ||= getDb()
+    .execute(sql`create table if not exists post_stats (slug text primary key, views integer not null default 0, likes integer not null default 0, updated_at timestamp not null default now())`)
+    .catch((e) => {
+      ready = null;
+      throw e;
+    });
+  return ready;
 }

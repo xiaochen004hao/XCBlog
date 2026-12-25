@@ -7,7 +7,7 @@ export function Cover({ post, className = "" }: { post: Entry; className?: strin
     return (
       <div className={`cover ${className}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={post.cover.src} alt={post.cover.alt} />
+        <img src={post.cover.src} alt={post.cover.alt} loading={className.includes("art-cover") ? "eager" : "lazy"} decoding="async" />
       </div>
     );
   return <div className={`cover ${className}`} dangerouslySetInnerHTML={{ __html: voxelSvg(post.slug) }} />;

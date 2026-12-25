@@ -65,8 +65,11 @@ export function PostTools({ slug, title, headings }: { slug: string; title: stri
   useEffect(() => {
     if (once.current) return;
     once.current = true;
-    setLiked(localStorage.getItem(`xc-like-${slug}`) === "1");
-    const viewed = sessionStorage.getItem(`xc-view-${slug}`);
+    let viewed: string | null = null;
+    try {
+      setLiked(localStorage.getItem(`xc-like-${slug}`) === "1");
+      viewed = sessionStorage.getItem(`xc-view-${slug}`);
+    } catch {} // storage can be blocked
     fetch(`/api/stats/${slug}`, viewed ? undefined : { method: "POST", body: JSON.stringify({ type: "view" }) })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((d) => {
@@ -74,8 +77,23 @@ export function PostTools({ slug, title, headings }: { slug: string; title: stri
         sessionStorage.setItem(`xc-view-${slug}`, "1");
         document.querySelectorAll("[data-views]").forEach((el) => (el.textContent = `${d.views} 次阅读`));
       })
-      .catch(() => {});
+      // no database: drop the counter instead of leaving a dash behind
+      .catch(() => document.querySelectorAll<HTMLElement>("[data-views]").forEach((el) => (el.hidden = true)));
   }, [slug]);
+
+  // the floating contents sheet closes on Escape or a tap elsewhere
+  useEffect(() => {
+    if (!toc) return;
+    const out = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as Element).closest(".toc-pop, .dock")) setToc(false);
+    };
+    addEventListener("pointerdown", out);
+    addEventListener("keydown", out);
+    return () => {
+      removeEventListener("pointerdown", out);
+      removeEventListener("keydown", out);
+    };
+  }, [toc]);
 
   useEffect(() => {
     const seen = new Set<Element>();

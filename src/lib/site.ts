@@ -28,10 +28,10 @@ export type Friend = { name: string; description: string; url: string; avatar?: 
 export const friends: Friend[] = [
   { name: "Xiaochen004hao", description: "一个小萌新（也许是苦力怕）", url: "https://blog.xc4h.qzz.io/", avatar: "/icon.svg", shot: "/friends/xc-shot.webp" },
   { name: "清羽飞扬", description: "柳影曳曳，清酒孤灯，扬笔撒墨，心境如霜", url: "https://blog.liushen.fun/", avatar: "/friends/liushen.webp", shot: "/friends/liushen-shot.webp" },
-  { name: "时歌的博客", description: "理解以真实为本，但真实本身并不会自动呈现", url: "https://www.lapis.cafe/", avatar: "/friends/lapis.webp" },
-  { name: "AirTouchの小站", description: "Stay Hungry, Stay Foolish", url: "https://www.xsl.im/", avatar: "/friends/airtouch.webp" },
-  { name: "Exyone Blog", description: "一隅藏天地，流水遇知音。", url: "https://exyon.ee/" },
-  { name: "bbb-lsy07", description: "科技激荡人文，洞见智慧本真。", url: "https://blog.tsoo.net/", avatar: "/friends/tsoo.webp" },
+  { name: "时歌的博客", description: "理解以真实为本，但真实本身并不会自动呈现", url: "https://www.lapis.cafe/", avatar: "/friends/lapis.webp", shot: "/friends/lapis-shot.webp" },
+  { name: "AirTouchの小站", description: "Stay Hungry, Stay Foolish", url: "https://www.xsl.im/", avatar: "/friends/airtouch.webp", shot: "/friends/airtouch-shot.webp" },
+  { name: "Exyone Blog", description: "一隅藏天地，流水遇知音。", url: "https://exyon.ee/", avatar: "/friends/exyone.svg", shot: "/friends/exyone-shot.webp" },
+  { name: "bbb-lsy07", description: "科技激荡人文，洞见智慧本真。", url: "https://blog.tsoo.net/", avatar: "/friends/tsoo.webp", shot: "/friends/tsoo-shot.webp" },
 ];
 
 export const friendRules = [

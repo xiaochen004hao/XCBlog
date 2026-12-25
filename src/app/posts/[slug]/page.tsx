@@ -37,7 +37,7 @@ export default async function Post({ params }: Props) {
         <div className="meta mono">
           <span>{fmtDate(post.date)}</span>
           {post.updated && <span>更新于 {fmtDate(post.updated)}</span>}
-          <span>{post.words} 字 · {post.minutes} 分钟</span>
+          {post.words > 0 && <span>{post.words} 字 · {post.minutes} 分钟</span>}
           <span data-views>— 次阅读</span>
         </div>
       </header>

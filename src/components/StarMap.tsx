@@ -62,6 +62,27 @@ export default function StarMap({ nodes }: { nodes: MapNode[] }) {
     gg.fillStyle = grad;
     gg.fillRect(0, 0, 128, 128);
 
+    // soft nebula clouds, drawn once and reused at different depths
+    const cloud = (rgb: string) => {
+      const n = document.createElement("canvas");
+      n.width = n.height = 256;
+      const ng = n.getContext("2d")!;
+      const fill = ng.createRadialGradient(128, 128, 0, 128, 128, 128);
+      fill.addColorStop(0, `rgba(${rgb},.2)`);
+      fill.addColorStop(0.5, `rgba(${rgb},.07)`);
+      fill.addColorStop(1, `rgba(${rgb},0)`);
+      ng.fillStyle = fill;
+      ng.fillRect(0, 0, 256, 256);
+      return n;
+    };
+    const teal = cloud("37,234,234"), violet = cloud("139,110,255"), blue = cloud("40,130,230");
+    const clouds = [
+      { img: blue, x: 0.18, y: 0.24, r: 0.55, z: 0.05 },
+      { img: violet, x: 0.82, y: 0.3, r: 0.45, z: 0.09 },
+      { img: teal, x: 0.64, y: 0.86, r: 0.5, z: 0.14 },
+      { img: violet, x: 0.12, y: 0.82, r: 0.32, z: 0.18 },
+    ];
+
     let W = 0, H = 0, raf = 0;
     const cam = { x: 0, y: 0, z: 0.2 };
     const goal = { x: 0, y: 0, z: 1 };
@@ -73,8 +94,8 @@ export default function StarMap({ nodes }: { nodes: MapNode[] }) {
 
     const fit = () => {
       const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-      const w = Math.max(...xs) - Math.min(...xs) + 140, h = Math.max(...ys) - Math.min(...ys) + 220;
-      goal.z = Math.min(1.5, Math.max(0.45, Math.min(W / w, H / h)));
+      const w = Math.max(...xs) - Math.min(...xs) + 220, h = Math.max(...ys) - Math.min(...ys) + 220;
+      goal.z = Math.min(1.5, Math.max(0.35, Math.min(W / w, H / h)));
       goal.x = (Math.max(...xs) + Math.min(...xs)) / 2;
       goal.y = (Math.max(...ys) + Math.min(...ys)) / 2;
     };
@@ -100,6 +121,12 @@ export default function StarMap({ nodes }: { nodes: MapNode[] }) {
       cam.x += (goal.x - cam.x) * 0.1; cam.y += (goal.y - cam.y) * 0.1; cam.z += (goal.z - cam.z) * 0.08;
       g.clearRect(0, 0, W, H);
       const t = reduce ? 0 : now / 1000;
+      for (const n of clouds) {
+        const r = Math.max(W, H) * n.r * (1 + (cam.z - 1) * n.z);
+        const x = W * n.x - cam.x * n.z + Math.sin(t * n.z + n.r * 9) * 30;
+        const y = H * n.y - cam.y * n.z + Math.cos(t * n.z * 0.8 + n.r * 5) * 24;
+        g.drawImage(n.img, x - r, y - r, r * 2, r * 2);
+      }
       for (const s of stars) {
         const x = (((s.x - cam.x * s.z + t * s.z * 8) % (W + 40)) + W + 40) % (W + 40) - 20;
         const y = (((s.y - cam.y * s.z) % (H + 40)) + H + 40) % (H + 40) - 20;
@@ -244,7 +271,12 @@ export default function StarMap({ nodes }: { nodes: MapNode[] }) {
     resize();
     fit();
     cam.x = goal.x; cam.y = goal.y; cam.z = goal.z * (reduce ? 1 : 0.35);
-    const onResize = () => { resize(); fit(); };
+    // mobile toolbars change only the height: keep the view the visitor panned to
+    const onResize = () => {
+      const width = W;
+      resize();
+      if (W !== width) fit();
+    };
     addEventListener("resize", onResize);
     addEventListener("keydown", key);
     c.addEventListener("pointerdown", down);
@@ -275,7 +307,7 @@ export default function StarMap({ nodes }: { nodes: MapNode[] }) {
       <div ref={tip} className="map-tip" hidden><small className="px" /><span /></div>
       <div className="map-title">
         <h1>知识星图</h1>
-        <p>拖动漫游 · 滚轮或双指缩放 · 点击星星进入</p>
+        <p><span className="fine">拖动漫游 · 滚轮缩放 · 点击星星进入</span><span className="coarse">单指拖动 · 双指缩放 · 轻触进入</span></p>
       </div>
       <div className="map-tools">
         <button type="button" onClick={() => api.current?.(1.3)} aria-label="放大">＋</button>

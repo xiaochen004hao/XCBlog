@@ -37,8 +37,15 @@ export default function Peek() {
       const slide = document.createElement("div");
       if (next.dataset.peekImg) {
         const img = new Image();
-        img.src = next.dataset.peekImg;
         img.alt = "";
+        slide.className = "loading";
+        img.onload = () => (slide.className = "");
+        img.onerror = () => {
+          slide.className = "";
+          img.insertAdjacentHTML("afterend", voxelSvg(next.dataset.peekLabel || "xc"));
+          img.remove();
+        };
+        img.src = next.dataset.peekImg;
         slide.appendChild(img);
       } else slide.innerHTML = voxelSvg(next.dataset.peek || "xc");
       const label = document.createElement("span");

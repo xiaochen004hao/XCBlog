@@ -16,6 +16,7 @@ export type Comment = {
   os?: string;
   children?: Comment[];
   reply_user?: { nick: string };
+  pid?: string | number | null;
 };
 
 const base = site.waline.replace(/\/$/, "");
@@ -54,9 +55,14 @@ export function loadEmoji() {
   return packs;
 }
 
+// same wire format as the official client, so emails and the admin panel show the pictures
+export const embedEmoji = (text: string, emoji: Map<string, string>) =>
+  text.replace(/:([\w-]+):/g, (raw, code: string) => (emoji.has(code) ? `![${code}](${emoji.get(code)})` : raw));
+
 // sanitize server HTML, then swap :emoji: codes and "[x]" task markers inside text nodes
 export function renderComment(html: string, emoji: Map<string, string>) {
-  const clean = DOMPurify.sanitize(html, { FORBID_TAGS: ["style", "form"], ADD_ATTR: ["target"] });
+  // visitors must not be able to borrow site classes or inline styles (overlays, fake UI)
+  const clean = DOMPurify.sanitize(html, { FORBID_TAGS: ["style", "form", "button", "textarea", "select"], FORBID_ATTR: ["style", "class", "id", "name"] });
   const doc = new DOMParser().parseFromString(clean, "text/html");
   doc.querySelectorAll("li").forEach((li) => {
     const t = li.firstChild;
@@ -89,7 +95,12 @@ export function renderComment(html: string, emoji: Map<string, string>) {
       }),
     );
   }
+  doc.querySelectorAll("img").forEach((img) => {
+    if (/\/emojis\b/.test(img.src)) img.className = "wl-emoji";
+    img.loading = "lazy";
+  });
   doc.querySelectorAll("a[href]").forEach((a) => {
+    if (a.getAttribute("href")!.startsWith("#")) return; // replies jump within the page
     a.setAttribute("target", "_blank");
     a.setAttribute("rel", "nofollow noreferrer noopener");
   });
