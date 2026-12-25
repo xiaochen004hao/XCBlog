@@ -1,190 +1,157 @@
-/**
- * 轻量 Markdown 解析器（无依赖）。仅输出结构化数据，渲染由 components/Markdown.tsx 完成。
- * 支持：标题 / 段落 / 列表（含任务列表）/ 引用与提示块（> [!NOTE]）/ 围栏代码 / 表格 / 分隔线 / 图片，
- * 行内：加粗 / 斜体 / 删除线 / 行内代码 / 链接。
- */
-export type CalloutKind = "note" | "tip" | "warning" | "important";
+import type { Root as MdRoot, Code, Paragraph } from "mdast";
+import type { Root as HastRoot, Element } from "hast";
+import { toString } from "mdast-util-to-string";
+import { codeToHtml } from "shiki";
+import { unified } from "unified";
+import rehypeRaw from "rehype-raw";
+import rehypeSlug from "rehype-slug";
+import rehypeStringify from "rehype-stringify";
+import remarkDirective from "remark-directive";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
+import { visit } from "unist-util-visit";
 
-export type Block =
-  | { type: "heading"; level: 2 | 3 | 4; text: string; id: string }
-  | { type: "paragraph"; text: string }
-  | { type: "list"; ordered: boolean; items: { text: string; task?: boolean; checked?: boolean }[] }
-  | { type: "quote"; text: string }
-  | { type: "callout"; kind: CalloutKind; text: string }
-  | { type: "code"; lang: string; code: string }
-  | { type: "table"; head: string[]; rows: string[][] }
-  | { type: "image"; alt: string; src: string }
-  | { type: "hr" };
+export type Heading = { id: string; text: string; depth: number };
 
-export interface Heading {
-  id: string;
-  text: string;
-  level: 2 | 3 | 4;
+const labels: Record<string, string> = { note: "笔记", tip: "提示", important: "重要", warning: "警告", caution: "注意" };
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+async function githubCard(repo?: string, user?: string) {
+  const id = repo || user;
+  if (!id) return "";
+  let desc = repo ? "GitHub 仓库" : "GitHub 用户";
+  let meta = "";
+  try {
+    const res = await fetch(`https://api.github.com/${repo ? "repos" : "users"}/${id}`, {
+      signal: AbortSignal.timeout(2500),
+      next: { revalidate: 3600 },
+    } as RequestInit);
+    if (res.ok) {
+      const d = await res.json();
+      desc = d.description || d.bio || desc;
+      meta = repo ? `★ ${d.stargazers_count} · ⑂ ${d.forks_count} · ${d.language ?? ""}` : `${d.public_repos} repos · ${d.followers} followers`;
+    }
+  } catch {
+    /* offline: keep the static card */
+  }
+  return `<a class="gh-card" href="https://github.com/${esc(id)}" target="_blank" rel="noreferrer noopener"><span class="gh-mark">GH</span><span class="gh-body"><b>${esc(id)}</b><span>${esc(desc)}</span>${meta ? `<small>${esc(meta)}</small>` : ""}</span><span class="gh-go">↗</span></a>`;
 }
 
-const slugify = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[`*_~]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "") || "section";
-
-const splitRow = (line: string) =>
-  line
-    .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((c) => c.trim());
-
-const isTableSep = (line: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
-
-const calloutMap: Record<string, CalloutKind> = { NOTE: "note", TIP: "tip", WARNING: "warning", IMPORTANT: "important" };
-
-const cache = new Map<string, Block[]>();
-
-export function parseMarkdown(source: string): Block[] {
-  const hit = cache.get(source);
-  if (hit) return hit;
-
-  const lines = source.replace(/\r\n?/g, "\n").split("\n");
-  const blocks: Block[] = [];
-  const usedIds = new Map<string, number>();
-  let i = 0;
-
-  const uniqueId = (text: string) => {
-    const base = slugify(text);
-    const n = usedIds.get(base) ?? 0;
-    usedIds.set(base, n + 1);
-    return n === 0 ? base : `${base}-${n}`;
-  };
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    if (!line.trim()) {
-      i++;
-      continue;
+function lineSet(meta: string, re: RegExp) {
+  const set = new Set<number>();
+  for (const m of meta.matchAll(re)) {
+    for (const part of m[1].split(",")) {
+      const [a, b] = part.trim().split("-").map(Number);
+      for (let i = a; i <= (b || a); i++) set.add(i);
     }
+  }
+  return set;
+}
 
-    const fence = /^```\s*([\w+-]*)/.exec(line);
-    if (fence) {
-      const code: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].startsWith("```")) code.push(lines[i++]);
-      i++; // 跳过结束围栏；未闭合时视为到文末
-      blocks.push({ type: "code", lang: fence[1] || "text", code: code.join("\n") });
-      continue;
-    }
+async function codeBlock(node: Code) {
+  const meta = node.meta ?? "";
+  const title = /title="([^"]+)"/.exec(meta)?.[1];
+  const del = lineSet(meta, /del=\{([^}]+)\}/g);
+  const ins = lineSet(meta, /ins=\{([^}]+)\}/g);
+  const mark = lineSet(meta, /(?:^|\s)\{([^}]+)\}/g);
+  const lang = (node.lang || "text").toLowerCase();
+  const render = (l: string) =>
+    codeToHtml(node.value, {
+      lang: l,
+      themes: { light: "github-light", dark: "github-dark" },
+      defaultColor: false,
+      transformers: [
+        {
+          line(el, n) {
+            if (del.has(n)) this.addClassToHast(el, "del");
+            if (ins.has(n)) this.addClassToHast(el, "ins");
+            if (mark.has(n)) this.addClassToHast(el, "mark");
+          },
+        },
+      ],
+    });
+  const html = await render(lang).catch(() => render("text"));
+  return `<figure class="code" data-lenis-prevent-horizontal><figcaption><i></i><span>${esc(title ?? lang)}</span><button type="button" data-copy aria-label="复制代码">复制</button></figcaption>${html}</figure>`;
+}
 
-    const heading = /^(#{2,4})\s+(.+?)\s*#*$/.exec(line);
-    if (heading) {
-      const text = heading[2];
-      blocks.push({ type: "heading", level: heading[1].length as 2 | 3 | 4, text, id: uniqueId(text) });
-      i++;
-      continue;
-    }
-
-    if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
-      blocks.push({ type: "hr" });
-      i++;
-      continue;
-    }
-
-    const img = /^!\[([^\]]*)\]\(([^)\s]+)[^)]*\)\s*$/.exec(line);
-    if (img) {
-      blocks.push({ type: "image", alt: img[1], src: img[2] });
-      i++;
-      continue;
-    }
-
-    if (line.startsWith(">")) {
-      const quote: string[] = [];
-      while (i < lines.length && lines[i].startsWith(">")) quote.push(lines[i++].replace(/^>\s?/, ""));
-      const tag = /^\[!(NOTE|TIP|WARNING|IMPORTANT)\]\s*$/i.exec(quote[0]);
-      if (tag) blocks.push({ type: "callout", kind: calloutMap[tag[1].toUpperCase()], text: quote.slice(1).join("\n").trim() });
-      else blocks.push({ type: "quote", text: quote.join("\n").trim() });
-      continue;
-    }
-
-    if (line.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
-      const head = splitRow(line);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) rows.push(splitRow(lines[i++]));
-      blocks.push({ type: "table", head, rows });
-      continue;
-    }
-
-    const listMatch = /^(\s*)([-*+]|\d+\.)\s+(.*)$/.exec(line);
-    if (listMatch) {
-      const ordered = /\d/.test(listMatch[2]);
-      const items: { text: string; task?: boolean; checked?: boolean }[] = [];
-      while (i < lines.length) {
-        const m = /^(\s*)([-*+]|\d+\.)\s+(.*)$/.exec(lines[i]);
-        if (!m || /\d/.test(m[2]) !== ordered) {
-          // 缩进续行并入上一项
-          if (m === null && /^\s{2,}\S/.test(lines[i]) && items.length) {
-            items[items.length - 1].text += ` ${lines[i].trim()}`;
-            i++;
-            continue;
-          }
-          break;
-        }
-        const task = /^\[( |x|X)\]\s+(.*)$/.exec(m[3]);
-        items.push(task ? { text: task[2], task: true, checked: task[1] !== " " } : { text: m[3] });
-        i++;
+function remarkExtras() {
+  return async (tree: MdRoot) => {
+    const jobs: Promise<void>[] = [];
+    visit(tree, (node, index, parent) => {
+      if (node.type === "code" && parent && index !== undefined) {
+        jobs.push(codeBlock(node).then((value) => void (parent.children[index] = { type: "html", value })));
       }
-      blocks.push({ type: "list", ordered, items });
-      continue;
-    }
-
-    // 段落：吸收连续的普通行
-    const para: string[] = [];
-    while (i < lines.length && lines[i].trim() && !/^(```|#{2,4}\s|>|\s*([-*+]|\d+\.)\s|\s*(-{3,}|\*{3,})\s*$|!\[)/.test(lines[i])) {
-      para.push(lines[i++].trim());
-    }
-    if (para.length) blocks.push({ type: "paragraph", text: para.join(" ") });
-    else i++; // 防御：确保一定前进，避免死循环
-  }
-
-  cache.set(source, blocks);
-  return blocks;
+      if (node.type === "containerDirective") {
+        const type = node.name in labels ? node.name : "note";
+        const first = node.children[0] as Paragraph & { data?: { directiveLabel?: boolean } };
+        let title = labels[type];
+        if (first?.data?.directiveLabel) {
+          title = toString(first);
+          node.children.shift();
+        }
+        node.data = { hName: "aside", hProperties: { className: ["callout", `callout-${type}`] } };
+        node.children.unshift({ type: "paragraph", data: { hProperties: { className: ["callout-title"] } }, children: [{ type: "text", value: title }] });
+      }
+      if (node.type === "leafDirective" && node.name === "github" && parent && index !== undefined) {
+        const a = node.attributes ?? {};
+        jobs.push(githubCard(a.repo ?? undefined, a.user ?? undefined).then((value) => void (parent.children[index] = { type: "html", value })));
+      }
+      // stray ":xx" inline directives (e.g. times) should stay as text
+      if (node.type === "textDirective" && parent && index !== undefined) {
+        parent.children[index] = { type: "text", value: `:${node.name}${toString(node)}` };
+      }
+    });
+    await Promise.all(jobs);
+  };
 }
 
-export const getHeadings = (source: string): Heading[] =>
-  parseMarkdown(source)
-    .filter((b): b is Extract<Block, { type: "heading" }> => b.type === "heading")
-    .map((b) => ({ id: b.id, text: b.text.replace(/[`*_~]/g, ""), level: b.level }));
+function rehypeEnhance(headings: Heading[]) {
+  return () => (tree: HastRoot) => {
+    visit(tree, "element", (el: Element) => {
+      const id = String(el.properties.id ?? "");
+      if (/^h[2-4]$/.test(el.tagName) && id && id !== "footnote-label") {
+        const text = (function walk(n: Element["children"][number]): string {
+          return n.type === "text" ? n.value : n.type === "element" ? n.children.map(walk).join("") : "";
+        })(el);
+        headings.push({ id, text, depth: Number(el.tagName[1]) });
+        el.children.push({ type: "element", tagName: "a", properties: { href: `#${id}`, className: ["anchor"], ariaLabel: "章节链接" }, children: [{ type: "text", value: "#" }] });
+      }
+      if (el.tagName === "a" && /^https?:/.test(String(el.properties.href ?? ""))) {
+        el.properties.target = "_blank";
+        el.properties.rel = ["noreferrer", "noopener"];
+      }
+      if (el.tagName === "img") {
+        el.properties.loading = "lazy";
+        el.properties.decoding = "async";
+        el.properties.dataZoom = "";
+        el.properties.dataCursor = "zoom";
+      }
+    });
+    const wrap = (nodes: HastRoot["children"] | Element["children"]) => {
+      nodes.forEach((n, i) => {
+        if (n.type !== "element") return;
+        if (n.tagName === "table") {
+          nodes[i] = { type: "element", tagName: "div", properties: { className: ["table-wrap"], dataLenisPreventHorizontal: "" }, children: [n] };
+        } else wrap(n.children);
+      });
+    };
+    wrap(tree.children);
+  };
+}
 
-/* ---------- 行内 ---------- */
-export type Inline =
-  | { type: "text"; value: string }
-  | { type: "code"; value: string }
-  | { type: "strong" | "em" | "del"; children: Inline[] }
-  | { type: "link"; href: string; children: Inline[] };
-
-const inlineRe = /(`[^`]+`)|(\*\*[^*]+?\*\*)|(~~[^~]+?~~)|(\*[^*\s][^*]*?\*)|(\[[^\]]+\]\([^)\s]+\))/;
-
-export function parseInline(text: string): Inline[] {
-  const out: Inline[] = [];
-  let rest = text;
-  while (rest) {
-    const m = inlineRe.exec(rest);
-    if (!m) {
-      out.push({ type: "text", value: rest });
-      break;
-    }
-    if (m.index > 0) out.push({ type: "text", value: rest.slice(0, m.index) });
-    const tok = m[0];
-    if (m[1]) out.push({ type: "code", value: tok.slice(1, -1) });
-    else if (m[2]) out.push({ type: "strong", children: parseInline(tok.slice(2, -2)) });
-    else if (m[3]) out.push({ type: "del", children: parseInline(tok.slice(2, -2)) });
-    else if (m[4]) out.push({ type: "em", children: parseInline(tok.slice(1, -1)) });
-    else {
-      const l = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(tok)!;
-      out.push({ type: "link", href: l[2], children: parseInline(l[1]) });
-    }
-    rest = rest.slice(m.index + tok.length);
-  }
-  return out;
+export async function renderMarkdown(src: string) {
+  const headings: Heading[] = [];
+  const file = await unified()
+    .use(remarkParse)
+    .use(remarkGfm)
+    .use(remarkDirective)
+    .use(remarkExtras)
+    .use(remarkRehype, { allowDangerousHtml: true, footnoteLabel: "脚注" })
+    .use(rehypeRaw)
+    .use(rehypeSlug)
+    .use(rehypeEnhance(headings))
+    .use(rehypeStringify)
+    .process(src);
+  return { html: String(file), headings };
 }

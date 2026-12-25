@@ -1,218 +1,127 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { navItems, siteConfig } from "../site.config";
-import { useScrollLock, useEscape } from "../lib/hooks";
-import { useLibrary } from "../lib/library";
-import { isActivePath } from "../lib/router";
-import { Icon } from "./Icon";
-import { Link } from "./Link";
-import { ThemeToggle } from "./ThemeToggle";
+"use client";
 
-interface HeaderProps {
-  path: string;
-  onSearch: () => void;
+import { nav } from "@/lib/site";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+
+// stair-stepped circle used to reveal the other theme
+function pixelCircle(x: number, y: number, r: number) {
+  const n = 44, pts: string[] = [];
+  const at = (i: number) => [x + Math.cos((i / n) * Math.PI * 2) * r, y + Math.sin((i / n) * Math.PI * 2) * r];
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = at(i), [bx] = at(i + 1);
+    pts.push(`${ax}px ${ay}px`, `${bx}px ${ay}px`);
+  }
+  return `polygon(${pts.join(",")})`;
 }
 
-export function Header({ path, onSearch }: HeaderProps) {
-  const [hidden, setHidden] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const [menu, setMenu] = useState(false);
-  const library = useLibrary();
-  const savedCount = Object.keys(library.bookmarks).length;
-  const navRef = useRef<HTMLUListElement>(null);
-  const [ind, setInd] = useState({ left: 0, width: 0, on: false });
+function toggleTheme(e: MouseEvent<HTMLButtonElement>) {
+  const d = document.documentElement;
+  const next = d.dataset.theme === "dark" ? "light" : "dark";
+  const apply = () => {
+    d.dataset.theme = next;
+    try {
+      localStorage.setItem("theme", next);
+    } catch {}
+  };
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return apply();
+  const b = e.currentTarget.getBoundingClientRect();
+  const x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) * 1.12;
+  document.startViewTransition(apply).ready.then(() =>
+    d.animate({ clipPath: [pixelCircle(x, y, 0), pixelCircle(x, y, r)] }, { duration: 750, easing: "cubic-bezier(.55,0,.25,1)", pseudoElement: "::view-transition-new(root)", fill: "both" }),
+  ).catch(() => {});
+}
 
-  // 向下滚动时收起、向上滚动时出现：把空间还给正文
-  useEffect(() => {
-    let last = window.scrollY;
-    let raf = 0;
-    const onScroll = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const y = window.scrollY;
-        setScrolled(y > 8);
-        if (Math.abs(y - last) > 6) {
-          setHidden(y > 160 && y > last);
-          last = y;
-        }
-      });
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", onScroll);
-    };
+export default function Header() {
+  const path = usePathname();
+  const [open, setOpen] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
+  const ink = useRef<HTMLSpanElement>(null);
+  const hdr = useRef<HTMLElement>(null);
+  const active = (h: string) => (h === "/" ? path === "/" : path.startsWith(h) || (h === "/posts" && path.startsWith("/tags")));
+
+  const place = useCallback((el?: Element | null) => {
+    const i = ink.current!;
+    const a = (el ?? navRef.current?.querySelector('[aria-current="page"]')) as HTMLElement | null;
+    i.style.opacity = a ? "1" : "0";
+    if (!a) return;
+    i.style.width = `${a.offsetWidth - 28}px`;
+    i.style.transform = `translateX(${a.offsetLeft + 14}px)`;
   }, []);
 
-  // 滑动指示条：跟随当前栏目移动
-  useLayoutEffect(() => {
-    const update = () => {
-      const a = navRef.current?.querySelector<HTMLElement>(
-        '[aria-current="page"]',
-      );
-      setInd(
-        a
-          ? { left: a.offsetLeft, width: a.offsetWidth, on: true }
-          : (v) => ({ ...v, on: false }),
-      );
+  useEffect(() => {
+    setOpen(false);
+    place();
+    document.fonts?.ready.then(() => place());
+    hdr.current?.classList.remove("is-hidden");
+  }, [path, place]);
+
+  useEffect(() => {
+    let last = scrollY;
+    const on = () => {
+      const h = hdr.current!;
+      h.classList.toggle("is-scrolled", scrollY > 20);
+      if (Math.abs(scrollY - last) > 6) {
+        h.classList.toggle("is-hidden", scrollY > last && scrollY > 240);
+        last = scrollY;
+      }
     };
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, [path]);
+    const resize = () => place();
+    on();
+    addEventListener("scroll", on, { passive: true });
+    addEventListener("resize", resize);
+    return () => {
+      removeEventListener("scroll", on);
+      removeEventListener("resize", resize);
+    };
+  }, [place]);
 
-  // 路由变化时关闭移动菜单（在渲染期同步，避免 effect 内 setState）
-  const [menuPath, setMenuPath] = useState(path);
-  if (menuPath !== path) {
-    setMenuPath(path);
-    setMenu(false);
-  }
-
-  useScrollLock(menu);
-  useEscape(() => setMenu(false), menu);
+  useEffect(() => {
+    if (!open) return;
+    window.__lenis?.stop();
+    return () => window.__lenis?.start();
+  }, [open]);
 
   return (
     <>
-      <header
-        data-chrome
-        className={`fixed inset-x-0 top-0 z-40 transition-transform duration-500 ease-[var(--ease-out-expo)] ${
-          hidden && !menu ? "-translate-y-full" : ""
-        } ${scrolled ? "border-b border-line bg-bg/80 backdrop-blur-md" : "border-b border-transparent"}`}
-      >
-        <div className="sitebar mx-auto flex h-20 max-w-[70rem] items-center justify-between px-6">
-          <Link
-            to="/"
-            className="group flex items-center gap-3"
-            aria-label={`${siteConfig.title} 首页`}
-          >
-            <img
-              src="/icon-light.svg"
-              alt=""
-              className="brand-icon size-10 rounded-xl transition-transform group-hover:-rotate-12"
-            />
-            <span className="brand-name font-bold tracking-tight">
-              Xiaochen004hao
-            </span>
+      <header ref={hdr} className="hdr">
+        <div className="hdr-in">
+          <Link href="/" className="brand px" onClick={() => setOpen(false)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon.svg" alt="" width={34} height={34} />
+            <span>XC4H</span>
           </Link>
-
-          <nav aria-label="主导航" className="hidden md:block">
-            <ul
-              ref={navRef}
-              className="relative flex items-center gap-1 lg:gap-3"
-            >
-              {navItems.map((item) => {
-                const active = isActivePath(path, item.path);
-                return (
-                  <li key={item.path}>
-                    <Link
-                      to={item.path}
-                      aria-current={active ? "page" : undefined}
-                      className={`group relative block h-9 overflow-hidden rounded-full px-3.5 text-[15px] leading-9 transition-colors ${
-                        active
-                          ? "text-accent font-bold"
-                          : "text-muted hover:text-fg"
-                      }`}
-                    >
-                      <span className="block transition-transform duration-500 ease-[var(--ease-out-expo)] group-hover:-translate-y-full">
-                        {item.label}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-x-0 top-full block text-center text-accent transition-transform duration-500 ease-[var(--ease-out-expo)] group-hover:-translate-y-full"
-                      >
-                        {item.hint}
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -bottom-0.5 h-0.5 rounded bg-accent transition-all duration-500 ease-[var(--ease-out-expo)]"
-                style={{
-                  left: ind.left + 14,
-                  width: Math.max(0, ind.width - 28),
-                  opacity: ind.on ? 1 : 0,
-                }}
-              />
-            </ul>
+          <nav ref={navRef} className="nav" aria-label="主导航" onPointerLeave={() => place()}>
+            {nav.map((n) => (
+              <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} onPointerEnter={(e) => place(e.currentTarget)}>
+                {n.label}
+              </Link>
+            ))}
+            <span ref={ink} className="nav-ink" />
           </nav>
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onSearch}
-              className="flex h-9 items-center gap-2 rounded-full px-2.5 text-sm text-muted transition-colors hover:bg-soft hover:text-fg"
-              aria-label="搜索（快捷键 Ctrl/⌘ + K）"
-              data-cursor="搜索"
-            >
-              <Icon name="search" />
-              <kbd className="hidden rounded border border-line px-1.5 text-[11px] leading-5 text-faint lg:inline">
-                ⌘K
-              </kbd>
+          <div className="hdr-act">
+            <button type="button" className="icon-btn" aria-label="搜索 (Ctrl+K)" onClick={() => dispatchEvent(new Event("xc:search"))}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square"><path d="M4 4h12v12H4zM16 16l5 5" /></svg>
             </button>
-            <Link
-              to="/library"
-              className="relative grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-soft hover:text-fg"
-              aria-label={`我的阅读空间，已收藏 ${savedCount} 篇`}
-              data-cursor="书架"
-            >
-              <Icon name="bookmark" filled={savedCount > 0} />
-              {savedCount > 0 && (
-                <span className="absolute right-0.5 top-0.5 grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-bold leading-4 text-bg">
-                  {savedCount}
-                </span>
-              )}
-            </Link>
-            <ThemeToggle />
-            <button
-              type="button"
-              className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-soft hover:text-fg md:hidden"
-              onClick={() => setMenu((v) => !v)}
-              aria-expanded={menu}
-              aria-controls="mobile-menu"
-              aria-label={menu ? "关闭菜单" : "打开菜单"}
-            >
-              <Icon name={menu ? "x" : "menu"} />
+            <button type="button" className="icon-btn" aria-label="切换明暗主题" onClick={toggleTheme}>
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 3h8v2h3v3h2v8h-2v3h-3v2H8v-2H5v-3H3V8h2V5h3zm4 3v12h4v-2h2V8h-2V6z" /></svg>
+            </button>
+            <button type="button" className="icon-btn menu-btn" aria-label="菜单" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+              <svg viewBox="0 0 24 24" fill="currentColor">{open ? <path d="M5 4h3v3h3v3h2V7h3V4h3v3h-3v3h-3v4h3v3h3v3h-3v-3h-3v-3h-2v3H8v3H5v-3h3v-3h3v-4H8V7H5z" /> : <path d="M3 6h18v3H3zm0 9h18v3H3z" />}</svg>
             </button>
           </div>
         </div>
       </header>
-
-      {menu && (
-        <div
-          id="mobile-menu"
-          className="fade-in fixed inset-0 z-30 bg-bg pt-24 md:hidden"
-        >
-          <nav
-            aria-label="移动端导航"
-            className="mx-auto flex max-w-5xl flex-col px-6"
-          >
-            {navItems.map((item, i) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                aria-current={
-                  isActivePath(path, item.path) ? "page" : undefined
-                }
-                className="drop-in flex items-baseline justify-between border-b border-line py-5 text-3xl font-bold aria-[current=page]:text-accent"
-                style={{ animationDelay: `${i * 50}ms` }}
-              >
-                {item.label}
-                <span className="text-xs font-normal text-faint">
-                  {item.hint}
-                </span>
-              </Link>
-            ))}
-            <Link
-              to="/library"
-              className="drop-in py-5 text-sm text-muted"
-              style={{ animationDelay: "320ms" }}
-            >
-              我的阅读空间 →
-            </Link>
-          </nav>
-        </div>
-      )}
+      <nav className={`sheet${open ? " is-open" : ""}`} aria-label="移动导航" data-lenis-prevent>
+        {nav.map((n) => (
+          <Link key={n.href} href={n.href} onClick={() => setOpen(false)}>
+            {n.label}
+            <span className="px">{n.en}</span>
+          </Link>
+        ))}
+      </nav>
     </>
   );
 }
